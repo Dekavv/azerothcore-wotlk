@@ -176,17 +176,15 @@ void LootItemStorage::AddEntriesToDB(ObjectGuid containerGUID, StoredLootItemLis
     }
 }
 
-void LootItemStorage::RestoreStoredLootInDB(ObjectGuid containerGUID)
+void LootItemStorage::SaveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction trans)
 {
     LootItemContainer::const_iterator itr = lootItemStore.find(containerGUID);
     if (itr == lootItemStore.end())
         return;
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    // The rows are still there if the player wasn't saved since the container was sold
+    // A new container that was already opened has its rows
     RemoveStoredLootFromDB(containerGUID, trans);
     AddEntriesToDB(containerGUID, itr->second, trans);
-    CharacterDatabase.CommitTransaction(trans);
 }
 
 bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)

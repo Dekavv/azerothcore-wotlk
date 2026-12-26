@@ -552,13 +552,20 @@ TEST_F(LootItemStorageTest, BoughtBackContainerKeepsItsStoredLoot)
     DrainQueuedStatements();
 
     EXPECT_TRUE(sLootItemStorage->HasStoredLoot(contGuid));
-    sLootItemStorage->RestoreStoredLootInDB(contGuid);
+    Looter->RemoveItemFromBuyBackSlot(BUYBACK_SLOT_START, false);
+    Looter->StoreItem({ ItemPosCount((INVENTORY_SLOT_BAG_0 << 8) | INVENTORY_SLOT_ITEM_START, 1) }, container, true);
 
-    // The money and the two items, after deleting what may still be there
-    auto batches = DrainQueuedStatements();
-    ASSERT_EQ(batches.size(), 1u);
-    EXPECT_EQ(batches[0], (std::vector<uint32>{ CHAR_DEL_ITEMCONTAINER_CONTAINER, CHAR_INS_ITEMCONTAINER_SINGLE_ITEM,
-        CHAR_INS_ITEMCONTAINER_SINGLE_ITEM, CHAR_INS_ITEMCONTAINER_SINGLE_ITEM }));
+    // Nothing is written until the container is saved too
+    EXPECT_TRUE(DrainQueuedStatements().empty());
+
+    trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    EXPECT_TRUE(DrainQueuedStatements().empty());
+
+    // The money and the two items
+    std::vector<uint32> const stmts = ExtractStatementIndices(trans.get());
+    EXPECT_TRUE(ContainsStatement(stmts, CHAR_REP_ITEM_INSTANCE));
+    EXPECT_EQ(std::ranges::count(stmts, uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)), 3);
 
     // As after a relog
     container->m_lootGenerated = false;
@@ -566,6 +573,39 @@ TEST_F(LootItemStorageTest, BoughtBackContainerKeepsItsStoredLoot)
     ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
     EXPECT_EQ(container->loot.gold, 500u);
     EXPECT_EQ(container->loot.items.size(), 2u);
+}
+
+TEST_F(LootItemStorageTest, NewContainerOpenedBeforeTheSaveHasItsStoredLootOnce)
+{
+    Item* container = GivePersistedContainer(70026, INVENTORY_SLOT_ITEM_START, true, 0);
+    container->SetState(ITEM_NEW, Looter);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+
+    // Opening it already wrote the rows, and the table has no key
+    std::vector<uint32> const stmts = ExtractStatementIndices(trans.get());
+    EXPECT_EQ(std::ranges::count(stmts, uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)), 2);
+    EXPECT_LT(std::ranges::find(stmts, uint32(CHAR_DEL_ITEMCONTAINER_CONTAINER)),
+        std::ranges::find(stmts, uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)));
+}
+
+TEST_F(LootItemStorageTest, WrappedContainerKeepsItsStoredLootUntilItIsDestroyed)
+{
+    Item* container = GivePersistedContainer(70027, INVENTORY_SLOT_ITEM_START, true, 0);
+    ObjectGuid const contGuid = container->GetGUID();
+    container->SetState(ITEM_NEW, Looter);
+    container->SetEntry(LOOT_ITEM_ID_A);
+    container->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_WRAPPED);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    EXPECT_EQ(std::ranges::count(ExtractStatementIndices(trans.get()), uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)), 2);
+
+    Looter->DestroyItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, false);
+    trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    EXPECT_FALSE(sLootItemStorage->HasStoredLoot(contGuid));
 }
 
 TEST_F(LootItemStorageTest, ContainerThatCannotBeBoughtBackLosesItsStoredLoot)

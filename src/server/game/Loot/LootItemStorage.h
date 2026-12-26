@@ -69,9 +69,9 @@ public:
     void RemoveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction trans = nullptr);
 
     // Once the player is saved, a container in the buyback tab isn't in the database anymore, and its loot is only
-    // kept in memory until it's bought back
+    // kept in memory. If it's bought back, both are saved again together
     void RemoveStoredLootFromDB(ObjectGuid containerGUID, CharacterDatabaseTransaction trans = nullptr);
-    void RestoreStoredLootInDB(ObjectGuid containerGUID);
+    void SaveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction trans);
 
 private:
     void AddEntriesToDB(ObjectGuid containerGUID, StoredLootItemList const& itemList,
